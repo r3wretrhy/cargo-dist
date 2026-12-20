@@ -71,7 +71,7 @@ fi
 AUTH_TOKEN="${AXOLOTLSAY_GITHUB_TOKEN:-}"
 
 read -r RECEIPT <<EORECEIPT
-{"binaries":["CARGO_DIST_BINS"],"binary_aliases":{},"cdylibs":["CARGO_DIST_DYLIBS"],"cstaticlibs":["CARGO_DIST_STATICLIBS"],"install_layout":"unspecified","install_prefix":"AXO_INSTALL_PREFIX","modify_path":true,"provider":{"source":"cargo-dist","version":"CENSORED"},"source":{"app_name":"axolotlsay","name":"axolotlsay","owner":"axodotdev","release_type":"github"},"version":"CENSORED"}
+{"install_prefix":"AXO_INSTALL_PREFIX","install_layout":"unspecified","binaries":["CARGO_DIST_BINS"],"cdylibs":["CARGO_DIST_DYLIBS"],"cstaticlibs":["CARGO_DIST_STATICLIBS"],"source":{"release_type":"github","owner":"axodotdev","name":"axolotlsay","app_name":"axolotlsay"},"version":"CENSORED","provider":{"source":"cargo-dist","version":"CENSORED"},"binary_aliases":{},"modify_path":true}
 EORECEIPT
 
 # Some Linux distributions don't set HOME
@@ -829,8 +829,8 @@ install() {
             say ""
             say "To add $_install_dir_expr to your PATH, either restart your shell or run:"
             say ""
-            say "    source $_env_script_path_expr (sh, bash, zsh)"
-            say "    source $_fish_env_script_path_expr (fish)"
+            say "    source \"$_env_script_path_expr\" (sh, bash, zsh)"
+            say "    source \"$_fish_env_script_path_expr\" (fish)"
         fi
     fi
 
@@ -1766,21 +1766,6 @@ class Axolotlsay < Formula
     "x86_64-unknown-linux-gnu": {}
   }
 
-  def target_triple
-    cpu = Hardware::CPU.arm? ? "aarch64" : "x86_64"
-    os = OS.mac? ? "apple-darwin" : "unknown-linux-gnu"
-
-    "#{cpu}-#{os}"
-  end
-
-  def install_binary_aliases!
-    BINARY_ALIASES[target_triple.to_sym].each do |source, dests|
-      dests.each do |dest|
-        bin.install_symlink bin/source.to_s => dest
-      end
-    end
-  end
-
   def install
     if OS.mac? && Hardware::CPU.arm?
       bin.install "axolotlsay"
@@ -1792,7 +1777,14 @@ class Axolotlsay < Formula
       bin.install "axolotlsay"
     end
 
-    install_binary_aliases!
+    cpu = Hardware::CPU.arm? ? "aarch64" : "x86_64"
+    os = OS.mac? ? "apple-darwin" : "unknown-linux-gnu"
+    target_triple = "#{cpu}-#{os}"
+    BINARY_ALIASES[target_triple.to_sym].each do |source, dests|
+      dests.each do |dest|
+        bin.install_symlink bin/source.to_s => dest
+      end
+    end
 
     # Homebrew will automatically install these, so we don't need to do that
     doc_files = Dir["README.*", "readme.*", "LICENSE", "LICENSE.*", "CHANGELOG.*"]
@@ -1859,7 +1851,7 @@ if ($env:AXOLOTLSAY_DOWNLOAD_URL) {
 $auth_token = $env:AXOLOTLSAY_GITHUB_TOKEN
 
 $receipt = @"
-{"binaries":["CARGO_DIST_BINS"],"binary_aliases":{},"cdylibs":["CARGO_DIST_DYLIBS"],"cstaticlibs":["CARGO_DIST_STATICLIBS"],"install_layout":"unspecified","install_prefix":"AXO_INSTALL_PREFIX","modify_path":true,"provider":{"source":"cargo-dist","version":"CENSORED"},"source":{"app_name":"axolotlsay","name":"axolotlsay","owner":"axodotdev","release_type":"github"},"version":"CENSORED"}
+{"install_prefix":"AXO_INSTALL_PREFIX","install_layout":"unspecified","binaries":["CARGO_DIST_BINS"],"cdylibs":["CARGO_DIST_DYLIBS"],"cstaticlibs":["CARGO_DIST_STATICLIBS"],"source":{"release_type":"github","owner":"axodotdev","name":"axolotlsay","app_name":"axolotlsay"},"version":"CENSORED","provider":{"source":"cargo-dist","version":"CENSORED"},"binary_aliases":{},"modify_path":true}
 "@
 if ($env:XDG_CONFIG_HOME) {
   $receipt_home = "${env:XDG_CONFIG_HOME}\axolotlsay"
@@ -3010,17 +3002,26 @@ class Package {
                 if (this.platform.artifactName.includes("windows")) {
                   // Windows does not have "unzip" by default on many installations, instead
                   // we use Expand-Archive from powershell
-                  result = spawnSync("powershell.exe", [
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-Command",
-                    `& {
-                        param([string]$LiteralPath, [string]$DestinationPath)
-                        Expand-Archive -LiteralPath $LiteralPath -DestinationPath $DestinationPath -Force
-                    }`,
-                    tempFile,
-                    this.installDirectory,
-                  ]);
+                  // The paths are passed via environment variables rather than as
+                  // arguments: powershell.exe re-joins arguments after -Command into
+                  // a single command string, so a path containing a quote (e.g. a
+                  // username like O'Hanlon) would break parsing.
+                  result = spawnSync(
+                    "powershell.exe",
+                    [
+                      "-NoProfile",
+                      "-NonInteractive",
+                      "-Command",
+                      "Expand-Archive -LiteralPath $env:BINARY_INSTALL_ZIP -DestinationPath $env:BINARY_INSTALL_DEST -Force",
+                    ],
+                    {
+                      env: {
+                        ...process.env,
+                        BINARY_INSTALL_ZIP: tempFile,
+                        BINARY_INSTALL_DEST: this.installDirectory,
+                      },
+                    },
+                  );
                 } else {
                   result = spawnSync("unzip", [
                     "-q",
@@ -3235,10 +3236,10 @@ install(false);
         "detect-libc": "^2.1.2"
       },
       "devDependencies": {
-        "prettier": "^3.9.7"
+        "prettier": "^3.10.1"
       },
       "engines": {
-        "node": ">=14.14",
+        "node": ">=14.18",
         "npm": ">=6"
       },
       "hasInstallScript": true,
@@ -3266,10 +3267,10 @@ install(false);
       "funding": {
         "url": "https://github.com/prettier/prettier?sponsor=1"
       },
-      "integrity": "sha512-T3mF5P7HFzZVLDQuCUNtJj6WK1pcpLMweMNUVwGb01bLNkH9AkKxtZvmInw8K6bnn2O3d6/5RHl6zSHiBAD0Og==",
+      "integrity": "sha512-70vp3ZUYoPlFbF9uiTdXHUUCGEIp7d4+6p+8DYbkm2jP7x/3i/paXVF6dopSI3zd/CEitrZN1rc4i85xWmmXlg==",
       "license": "MIT",
-      "resolved": "https://registry.npmjs.org/prettier/-/prettier-3.9.7.tgz",
-      "version": "3.9.7"
+      "resolved": "https://registry.npmjs.org/prettier/-/prettier-3.10.1.tgz",
+      "version": "3.10.1"
     }
   },
   "requires": true,
@@ -3289,10 +3290,10 @@ install(false);
   },
   "description": "💬 a CLI for learning to distribute CLIs in rust",
   "devDependencies": {
-    "prettier": "^3.9.7"
+    "prettier": "^3.10.1"
   },
   "engines": {
-    "node": ">=14.14",
+    "node": ">=14.18",
     "npm": ">=6"
   },
   "glibcMinimum": {
@@ -3731,7 +3732,7 @@ CENSORED (see https://github.com/axodotdev/cargo-dist/issues/1477)  source.tar.g
       "artifacts_matrix": {
         "include": [
           {
-            "runner": "macos-14",
+            "runner": "macos-15",
             "host": "aarch64-apple-darwin",
             "install_dist": {
               "shell": "sh",
@@ -3850,7 +3851,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           submodules: recursive
@@ -3910,7 +3911,7 @@ jobs:
       - name: enable windows longpaths
         run: |
           git config --global core.longpaths true
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           submodules: recursive
@@ -3969,7 +3970,7 @@ jobs:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       BUILD_MANIFEST_NAME: target/distrib/global-dist-manifest.json
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           submodules: recursive
@@ -4039,7 +4040,7 @@ jobs:
     outputs:
       val: ${{ steps.host.outputs.manifest }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           submodules: recursive
@@ -4063,6 +4064,10 @@ jobs:
           echo "artifacts uploaded and released successfully"
           cat dist-manifest.json
           echo "manifest=$(jq -c "." dist-manifest.json)" >> "$GITHUB_OUTPUT"
+          # A GitHub Release created by this job needs this copy, as downloading
+          # the upload below right away can miss it.
+          mkdir -p artifacts
+          cp dist-manifest.json artifacts/dist-manifest.json
       - name: "Upload dist-manifest.json"
         uses: actions/upload-artifact@v7
         with:
@@ -4104,7 +4109,7 @@ jobs:
       GITHUB_EMAIL: "admin+bot@axo.dev"
     if: ${{ !fromJson(needs.plan.outputs.val).announcement_is_prerelease || fromJson(needs.plan.outputs.val).publish_prereleases }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: true
           repository: "axodotdev/homebrew-packages"
@@ -4151,7 +4156,7 @@ jobs:
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
           submodules: recursive
